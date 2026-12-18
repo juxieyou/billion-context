@@ -1,6 +1,6 @@
 import net from "node:net";
 import { Agent } from "undici";
-import { currentFetchTransport } from "./fetch-transport.js";
+import { currentFetchTransport, observeUpstream, type UpstreamObservation } from "./fetch-transport.js";
 import { classifyUpstreamFailure, isFailFastUpstreamKind, UPSTREAM_FIRST_BYTE_TIMEOUT_CODE } from "./upstream-fail.js";
 import { _resetUpstreamCaForTest, upstreamCaIdentity, upstreamExtraCa } from "./upstream-ca.js";
 import {
@@ -299,7 +299,9 @@ export async function fetchWithTimeout(
         clearTimeout(timer);
         liveUpstreamTimers.delete(timer);
     };
+    let observation: UpstreamObservation | undefined;
     const cleanup = () => {
+        observation?.finish("incomplete");
         stopIdleTimer();
         if (onExternalAbort && externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
     };
@@ -329,9 +331,11 @@ export async function fetchWithTimeout(
         // Dispatcher — but at runtime they're the same thing. Assert to the
         // concrete RequestInit type (no `as any`) to satisfy the call site.
         const transport = forceDirect ? undefined : currentFetchTransport();
+        if (!transport) observation = observeUpstream(finalOpts.body);
         const raw = transport
             ? await transport(url, finalOpts)
             : await fetch(url, finalOpts as RequestInit) as Response;
+        observation?.response(raw);
         // #5904: phase 1 ends HERE — undici resolves the fetch around the
         // FIRST BODY DATA (a headers-only-then-silent upstream stays pending,
         // as observed live: headers written at t=0, fetch resolved at the first
@@ -344,7 +348,7 @@ export async function fetchWithTimeout(
         if (raw.body) {
             // Wrap the body so each chunk re-arms the timer (idle timeout); carry
             // status/headers onto a fresh Response so callers see an identical shape.
-            const wrapped = armIdleBody(raw.body, rearm);
+            const wrapped = armIdleBody(raw.body, rearm, observation);
             return {
                 response: new Response(wrapped, {
                     status: raw.status,
@@ -355,8 +359,10 @@ export async function fetchWithTimeout(
                 stopIdleTimer,
             };
         }
+        observation?.finish("complete");
         return { response: raw, clearTimer: cleanup, stopIdleTimer };
     } catch (e) {
+        observation?.finish(controller.signal.aborted ? "cancelled" : "failed");
         cleanup();
         // #5807/#5831: carry the phase-1 cause so the classifier can give it its
         // own, replayable kind. Preserve name/message (downstream code keys off
@@ -373,23 +379,27 @@ export async function fetchWithTimeout(
     }
 }
 
-function armIdleBody(body: ReadableStream<Uint8Array>, rearm: () => void): ReadableStream<Uint8Array> {
+function armIdleBody(body: ReadableStream<Uint8Array>, rearm: () => void, observation?: UpstreamObservation): ReadableStream<Uint8Array> {
     const reader = body.getReader();
     return new ReadableStream<Uint8Array>({
         async pull(controller) {
             try {
                 const result = await reader.read();
                 if (result.done) {
+                    observation?.finish("complete");
                     controller.close();
                     return;
                 }
                 rearm();
+                observation?.chunk(result.value);
                 controller.enqueue(result.value);
             } catch (e) {
+                observation?.finish("incomplete");
                 controller.error(e);
             }
         },
         async cancel(reason) {
+            observation?.finish("cancelled");
             try {
                 await reader.cancel(reason);
             } catch {

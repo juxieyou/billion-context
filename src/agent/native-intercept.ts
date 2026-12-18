@@ -16,6 +16,7 @@ import { mediaBytesOfWireBody } from "./media-bytes.js";
 import { promptMassOfWireBody } from "./prompt-mass.js";
 import * as pfChannel from "./pf-channel.js";
 import { probeLiveness, type LivenessVerdict } from "../liveness.js";
+import { localTraceHeaders } from "../fetch-transport.js";
 import { BILI_PASSTHROUGH_HEADER, CALIBRATED_TEXT_TOKEN_RATIO, MIN_ASSUMED_WINDOW_TOKENS } from "../util.js";
 import { DSH_COMPACTION_MARKER_SNIFF, isDshCompactionCall } from "../server/dsh-compaction-guard.js";
 import { APIG_RESIGN_HEADER, APIG_RESIGN_CREDENTIAL_HEADER, APIG_RESIGN_SCHEME, clearSignedRefusal, encodeApigCredential, inboundSignedScheme, recordSignedRefusal, resignEnabled, resignPassthroughEnabled, signedRefusal } from "../apig-resign.js";
@@ -2029,7 +2030,7 @@ export function installNativeFetchIntercept(initialState: NativeInterceptState):
                 const fresh = await readyOrigin(state);
                 if (fresh !== undefined && fresh !== baked.origin) target = `${fresh}${baked.pathname}${baked.search}`;
             }
-            const stamped = withHeaders(target === url ? input : makeTarget(target), hoplessForLoopback(target, init), allExtra);
+            const stamped = withHeaders(target === url ? input : makeTarget(target), hoplessForLoopback(target, init), { ...allExtra, ...localTraceHeaders(target) });
             try {
                 state.onDispatch?.(target, target === url ? "self" : "retry");
                 const resp = await send(stamped.input, stamped.init);
@@ -2074,7 +2075,7 @@ export function installNativeFetchIntercept(initialState: NativeInterceptState):
                     // BILLION_CONTEXT_PROXY process-wide in the omp/pi lanes).
                     const u = new URL(target);
                     const retried = `${again}${u.pathname}${u.search}`;
-                    const restamped = withHeaders(makeTarget(retried), hoplessForLoopback(retried, init), allExtra);
+                    const restamped = withHeaders(makeTarget(retried), hoplessForLoopback(retried, init), { ...allExtra, ...localTraceHeaders(retried) });
                     state.onDispatch?.(retried, "retry");
                     const resp = await send(restamped.input, restamped.init);
                     try {
@@ -2258,7 +2259,7 @@ export function installNativeFetchIntercept(initialState: NativeInterceptState):
             const selfRouted = state.headersFor?.(url);
             const selfOutgoing = outgoingHeadersOf(input, init) ?? {};
             const selfPfExtra = pfChannel.pfRequestHeaders({ ...selfOutgoing, ...(selfRouted ?? {}) });
-            const selfStamp = withHeaders(input, hoplessForLoopback(url, init), { ...(selfRouted ?? {}), ...selfPfExtra });
+            const selfStamp = withHeaders(input, hoplessForLoopback(url, init), { ...(selfRouted ?? {}), ...selfPfExtra, ...localTraceHeaders(url) });
             const resp = await send(selfStamp.input, selfStamp.init);
             pfChannel.pfLearnStamp(outgoingHeadersOf(selfStamp.input, selfStamp.init) ?? {}, resp.status, resp.headers);
             noteDispatchMode("proxy");
@@ -2283,7 +2284,7 @@ export function installNativeFetchIntercept(initialState: NativeInterceptState):
         const branchExtra = { ...rwRouted, ...pfChannel.pfRequestHeaders({ ...rwOutgoing, ...rwRouted }), ...(resignExtra ?? {}) };
         captureStampedWindow(branchExtra); // #5996: remember this lane's resolved window
         try {
-            const stamped = withHeaders(first, hoplessForLoopback(rewritten, init), branchExtra);
+            const stamped = withHeaders(first, hoplessForLoopback(rewritten, init), { ...branchExtra, ...localTraceHeaders(rewritten) });
             const resp = await send(stamped.input, stamped.init);
             try {
                 pfChannel.pfLearnStamp(outgoingHeadersOf(stamped.input, stamped.init) ?? {}, resp.status, resp.headers);
@@ -2307,7 +2308,7 @@ export function installNativeFetchIntercept(initialState: NativeInterceptState):
                     const retriedUrl = `${again}/bili/${url}`;
                     const retried = makeTarget(retriedUrl);
                     state.onDispatch?.(retriedUrl, "retry");
-                    const stamped = withHeaders(retried, hoplessForLoopback(retriedUrl, init), branchExtra);
+                    const stamped = withHeaders(retried, hoplessForLoopback(retriedUrl, init), { ...branchExtra, ...localTraceHeaders(retriedUrl) });
                     const resp = await send(stamped.input, stamped.init);
                     try {
                         pfChannel.pfLearnStamp(outgoingHeadersOf(stamped.input, stamped.init) ?? {}, resp.status, resp.headers);

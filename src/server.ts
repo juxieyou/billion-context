@@ -16,6 +16,7 @@ import { withExitDeadline } from "./exit-deadline.js";
 import { effectivePromptCacheRouting, findRoute, findRouteKey, lookupContextLimit, resolveConfiguredContextLimit, resolveConfiguredOutputLimit, resolveCompressProtocol, resolveMessageTimestamps, resolveResignSettings } from "./config.js";
 import { contextFromRegistry, loadRegistry, peekRegistryContext, peekRegistryOutputLimit, peekRegistryPriceProfile } from "./registry.js";
 import { fetchWithTimeout, upstreamTimeoutMs } from "./fetch-util.js";
+import { withLocalTrace } from "./fetch-transport.js";
 import { getUpstreamConnectionStatus, resolveProxy, resolveProxyDecision, proxyDispatcher, type UpstreamProxyDecision } from "./upstream-proxy.js";
 import { buildProxyFailureResponse, isExpectedFailFast, type SkippedProxyInfo } from "./upstream-fail.js";
 import { hostIdForLog, maskHostPortForLog, setMaskHostsEnabled, maskUrlForDiagnostics, maskUrlForLog, maskUrlsInText } from "./log-mask.js";
@@ -807,7 +808,7 @@ export async function startServer(opts: ProxyOptions): Promise<http.Server> {
     const engine = await createEngineContext(opts);
     const { core, config, log, instanceId, instanceStartedAt, proxyWatchers, watcherLastSeen, initialWatcherPid, adminCtx } = engine;
 
-    const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    const dispatch = (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => withLocalTrace(req, async () => {
         armRequestWatchdog(req, res, log);
         const connRec = connRecords.get(req.socket);
         if (connRec) {
@@ -924,7 +925,7 @@ export async function startServer(opts: ProxyOptions): Promise<http.Server> {
                 res.end();
             }
         }
-    };
+    });
     const server = http.createServer(dispatch);
     // Generic WebSocket bridge: protocol codecs claim upgrades here (#1467
     // phase-2 shell); the Responses codec is the first (and currently only)
