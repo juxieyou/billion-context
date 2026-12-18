@@ -1,0 +1,3 @@
+import { createRequire as __biliCreateRequire } from 'node:module';
+const require = __biliCreateRequire(import.meta.url);
+import{createBiliPlugin}from"../chunks/bili-NA62L7L3.js";import"../chunks/bili-C4G6DUYR.js";import"../chunks/bili-ZPGNJKNK.js";import"../chunks/bili-OEGJOGGO.js";import"../chunks/bili-KI25VIMS.js";import"../chunks/bili-DMOIRUSS.js";import"../chunks/bili-EPJAE4P4.js";import"../chunks/bili-3A4JQTBE.js";import"../chunks/bili-ZW7U4PPU.js";import"../chunks/bili-PP5CEMLB.js";import"../chunks/bili-DJX4ZYA5.js";import"../chunks/bili-C2GB55ZR.js";import"../chunks/bili-2B7PYCH2.js";import"../chunks/bili-CZHKUIBV.js";import"../chunks/bili-3AY2EVT3.js";import"../chunks/bili-NVEUXNSF.js";var omp_default=createBiliPlugin("omp");export{omp_default as default};

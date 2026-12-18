@@ -1,0 +1,9 @@
+{
+  "commit": "669ff096",
+  "channel": "dev",
+  "builtAt": "2026-12-18T10:05:20.753Z",
+  "source": {
+    "kind": "git",
+    "ref": "custom/dsh-trace-observer"
+  }
+}
